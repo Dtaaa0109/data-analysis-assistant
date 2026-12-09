@@ -1,3 +1,21 @@
-# New repo
+# 数据分析小助手
 
-This repo was created by a Cursor cloud agent.
+中国石油大学（华东）理学院师生用的本地数据分析页面。表格在浏览器中解析，不会上传。
+
+可以上传 xlsx、xls 或 csv，查看描述统计，在柱状图、折线图、饼图、散点图和箱线图之间切换，把多张图放进看板，并按固定规则导出分析报告。结论不是人工智能生成的。
+
+## 本地打开
+
+```bash
+npm install
+npm run samples
+npm run dev
+```
+
+构建静态站点：
+
+```bash
+npm run build
+```
+
+`示例数据` 是内置的课程记录，不是真实学生成绩。
