@@ -1,7 +1,10 @@
 import { fmt, fmtFull, esc, FONT } from './format.js';
+import { paletteById } from './palettes.js';
 import { fiveNumber } from './stats.js';
 
-const COLORS = ['#0e4d6c', '#c4552a', '#1f7a4d', '#b8860b', '#3d4f8a', '#6b4c7a'];
+function paletteColors(colors) {
+  return colors?.length ? colors : paletteById('academic').colors;
+}
 
 function isNumber(value) {
   return typeof value === 'number' && Number.isFinite(value);
@@ -31,8 +34,8 @@ function axisFont() {
   return { color: '#1c2430', fontFamily: FONT };
 }
 
-function baseGrid(rotated = false) {
-  return { left: 12, right: 20, top: 36, bottom: rotated ? 64 : 48, containLabel: true };
+function baseGrid(rotated = false, yName = '') {
+  return { left: 8, right: 18, top: yName ? 42 : 28, bottom: rotated ? 68 : 46, containLabel: true };
 }
 
 function categoryAxis(name, categories) {
@@ -48,28 +51,31 @@ function categoryAxis(name, categories) {
   };
 }
 
-function valueAxis(name, scale) {
+function valueAxis(name, scale, location = 'middle') {
   return {
     type: 'value',
-    name,
-    nameLocation: 'middle',
-    nameGap: name ? 28 : 8,
+    name: name || '',
+    nameLocation: location,
+    nameGap: name ? (location === 'end' ? 8 : 28) : 8,
     scale,
-    nameTextStyle: axisFont(),
+    nameTextStyle: { ...axisFont(), align: location === 'end' ? 'left' : 'center' },
     axisLabel: { ...axisFont(), formatter: (value) => fmt(value) },
   };
 }
 
-export function buildChartModel({ rows, xCol, yCols, chartType }) {
+export function buildChartModel({ rows, xCol, yCols, chartType, colors, xAxisName, yAxisName }) {
   if (!rows.length) return { error: '当前筛选条件下没有数据。' };
   if (!xCol || !yCols.length) return { error: '请选择横轴，并至少勾选一个数值列。' };
-  if (chartType === 'scatter') return buildScatter(rows, xCol, yCols);
-  if (chartType === 'box') return buildBox(rows, xCol, yCols);
-  if (chartType === 'pie') return buildPie(rows, xCol, yCols);
-  return buildCartesian(rows, xCol, yCols, chartType === 'line' ? 'line' : 'bar');
+  const palette = paletteColors(colors);
+  const xName = xAxisName || xCol;
+  const yName = yAxisName || '';
+  if (chartType === 'scatter') return buildScatter(rows, xCol, yCols, palette, xName, yName);
+  if (chartType === 'box') return buildBox(rows, xCol, yCols, palette, xName, yName);
+  if (chartType === 'pie') return buildPie(rows, xCol, yCols, palette);
+  return buildCartesian(rows, xCol, yCols, chartType === 'line' ? 'line' : 'bar', palette, xName, yName);
 }
 
-function buildCartesian(rows, xCol, yCols, type) {
+function buildCartesian(rows, xCol, yCols, type, palette, xName, yName) {
   const { map, keys } = collectGroups(rows, xCol, yCols);
   const categories = keys.filter((key) => yCols.some((col) => map.get(key)[col].length));
   if (!categories.length) return { error: '这一列在当前数据里没有可绘制的数值。' };
@@ -88,7 +94,7 @@ function buildCartesian(rows, xCol, yCols, type) {
   }));
 
   const option = {
-    color: COLORS,
+    color: palette,
     animationDuration: 300,
     textStyle: axisFont(),
     legend: { show: series.length > 1, top: 0, textStyle: axisFont() },
@@ -105,9 +111,9 @@ function buildCartesian(rows, xCol, yCols, type) {
         ]);
       },
     },
-    grid: baseGrid(categories.length > 8),
-    xAxis: categoryAxis(xCol, categories),
-    yAxis: valueAxis('', type === 'line'),
+    grid: baseGrid(categories.length > 8, yName),
+    xAxis: categoryAxis(xName, categories),
+    yAxis: valueAxis(yName, type === 'line', 'end'),
     series,
   };
 
@@ -119,7 +125,7 @@ function buildCartesian(rows, xCol, yCols, type) {
   };
 }
 
-function buildPie(rows, xCol, yCols) {
+function buildPie(rows, xCol, yCols, palette) {
   const yCol = yCols[0];
   const raw = rows.map((row) => row[yCol]).filter(isNumber);
   if (raw.some((value) => value < 0)) return { error: '饼图需要非负数值，当前列包含负数，请改用柱状图。' };
@@ -131,7 +137,7 @@ function buildPie(rows, xCol, yCols) {
   const total = parts.reduce((sum, item) => sum + item.value, 0);
   const ignored = yCols.slice(1);
   const option = {
-    color: COLORS,
+    color: palette,
     animationDuration: 300,
     textStyle: axisFont(),
     tooltip: {
@@ -162,7 +168,7 @@ function buildPie(rows, xCol, yCols) {
   };
 }
 
-function buildScatter(rows, xCol, yCols) {
+function buildScatter(rows, xCol, yCols, palette, xName, yName) {
   const xValues = rows.map((row) => row[xCol]).filter(isNumber);
   if (!xValues.length) return { error: '散点图的横轴需要是数值列。' };
   const series = yCols.map((col) => ({
@@ -173,7 +179,7 @@ function buildScatter(rows, xCol, yCols) {
   })).filter((item) => item.data.length);
   if (!series.length) return { error: '没有成对的数值可以画成散点图。' };
   const option = {
-    color: COLORS,
+    color: palette,
     animationDuration: 300,
     textStyle: axisFont(),
     legend: { show: series.length > 1, top: 0, textStyle: axisFont() },
@@ -187,9 +193,9 @@ function buildScatter(rows, xCol, yCols) {
         return tip([`${xCol}：${fmtFull(x)}`, `${params.seriesName}：${fmtFull(y)}`]);
       },
     },
-    grid: baseGrid(),
-    xAxis: valueAxis(xCol, true),
-    yAxis: valueAxis('', true),
+    grid: baseGrid(false, yName),
+    xAxis: valueAxis(xName, true, 'middle'),
+    yAxis: valueAxis(yName, true, 'end'),
     series,
   };
   return {
@@ -199,7 +205,7 @@ function buildScatter(rows, xCol, yCols) {
   };
 }
 
-function buildBox(rows, xCol, yCols) {
+function buildBox(rows, xCol, yCols, palette, xName, yName) {
   const yCol = yCols[0];
   const { map, keys } = collectGroups(rows, xCol, [yCol]);
   const categories = keys.filter((key) => map.get(key)[yCol].length);
@@ -220,14 +226,14 @@ function buildBox(rows, xCol, yCols) {
     name: yCol,
     type: 'boxplot',
     data: boxes,
-    itemStyle: { color: '#e7f2f6', borderColor: '#0e4d6c', borderWidth: 1.5 },
+    itemStyle: { color: `${palette[0]}22`, borderColor: palette[0], borderWidth: 1.5 },
   }];
   if (outliers.length) {
-    series.push({ name: '离群值', type: 'scatter', data: outliers, itemStyle: { color: '#c4552a' }, symbolSize: 8 });
+    series.push({ name: '离群值', type: 'scatter', data: outliers, itemStyle: { color: palette[1] || palette[0] }, symbolSize: 8 });
   }
   const ignored = yCols.slice(1);
   const option = {
-    color: COLORS,
+    color: palette,
     animationDuration: 300,
     textStyle: axisFont(),
     legend: { show: series.length > 1, top: 0, textStyle: axisFont() },
@@ -250,9 +256,9 @@ function buildBox(rows, xCol, yCols) {
         ]);
       },
     },
-    grid: baseGrid(categories.length > 8),
-    xAxis: categoryAxis(xCol, categories),
-    yAxis: valueAxis('', true),
+    grid: baseGrid(categories.length > 8, yName),
+    xAxis: categoryAxis(xName, categories),
+    yAxis: valueAxis(yName, true, 'end'),
     series,
   };
   let note = '箱体为上下四分位数，中线为中位数，须线以外的点是离群值。';

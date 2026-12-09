@@ -7,12 +7,12 @@ import echarts from './echarts.js';
 import { CHART_LABELS, fmt } from './format.js';
 import { numericStats } from './stats.js';
 
-export async function exportReport({ rows, allCount, columns, kinds, source, filterText, charts }) {
+export async function exportReport({ rows, allCount, columns, kinds, source, filterText, charts, colors }) {
   const stage = document.createElement('div');
   stage.className = 'report-stage';
   document.body.append(stage);
   try {
-    const blocks = await reportBlocks({ rows, allCount, columns, kinds, source, filterText, charts });
+    const blocks = await reportBlocks({ rows, allCount, columns, kinds, source, filterText, charts, colors });
     const pages = paginate(blocks);
     const pdf = new jsPDF({ unit: 'mm', format: 'a4', compress: true });
     for (let index = 0; index < pages.length; index += 1) {
@@ -29,13 +29,13 @@ export async function exportReport({ rows, allCount, columns, kinds, source, fil
       pdf.addImage(canvas.toDataURL('image/png'), 'PNG', 0, 0, 210, 297);
       page.remove();
     }
-    pdf.save('数据分析报告.pdf');
+    return pdf.output('blob');
   } finally {
     stage.remove();
   }
 }
 
-async function reportBlocks({ rows, allCount, columns, kinds, source, filterText, charts }) {
+async function reportBlocks({ rows, allCount, columns, kinds, source, filterText, charts, colors }) {
   const blocks = [];
   const intro = document.createElement('div');
   intro.append(
@@ -78,7 +78,7 @@ async function reportBlocks({ rows, allCount, columns, kinds, source, filterText
   if (!charts.length) blocks.push(textEl('p', '这次没有可导出的图表。'));
   for (const chart of charts) {
     const label = CHART_LABELS[chart.chartType] || '图表';
-    const model = buildChartModel({ rows, xCol: chart.xCol, yCols: chart.yCols, chartType: chart.chartType });
+    const model = buildChartModel({ rows, xCol: chart.xCol, yCols: chart.yCols, chartType: chart.chartType, colors });
     if (model.error) {
       blocks.push(textEl('p', `${label}「${chart.title}」无法绘制：${model.error}`));
       continue;

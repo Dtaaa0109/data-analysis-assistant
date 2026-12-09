@@ -23,39 +23,91 @@ function stripBom(text) {
   return text.replace(/^\uFEFF/, '');
 }
 
+const KNOWN_UNITS = new Set([
+  'cm', 'mm', 'km', 'dm', 'nm', 'um', 'μm', 'm', 's', 'ms', 'min', 'h', 'kg', 'mg', 'g',
+  'ml', 'l', 'mol', 'pa', 'kpa', 'mpa', 'n', 'v', 'mv', 'a', 'ma', 'w', 'hz', 'khz',
+  '°c', '℃', '度', '秒', '分钟', '小时', '厘米', '毫米', '米', '千克', '克', '毫升', '升', '分',
+]);
+
 function toHalfWidth(text) {
   return text
     .replace(/[０-９]/g, (char) => String.fromCharCode(char.charCodeAt(0) - 0xfee0))
+    .replace(/[Ａ-Ｚａ-ｚ]/g, (char) => String.fromCharCode(char.charCodeAt(0) - 0xfee0))
     .replace(/．/g, '.')
     .replace(/－/g, '-')
     .replace(/％/g, '%');
 }
 
-function parseNumeric(text) {
+function isKnownUnit(unit) {
+  return KNOWN_UNITS.has(unit.trim().toLowerCase()) || KNOWN_UNITS.has(unit.trim());
+}
+
+export function cleanCell(value) {
+  if (value == null || value === '') return { value: null, tags: [] };
+  if (value instanceof Date) {
+    if (Number.isNaN(value.getTime())) return { value: null, tags: [] };
+    const month = String(value.getMonth() + 1).padStart(2, '0');
+    const day = String(value.getDate()).padStart(2, '0');
+    return { value: `${value.getFullYear()}-${month}-${day}`, tags: [] };
+  }
+  if (typeof value === 'number') return { value: Number.isFinite(value) ? value : null, tags: [] };
+  if (typeof value === 'boolean') return { value: value ? '是' : '否', tags: [] };
+  if (typeof value !== 'string') return { value: null, tags: [] };
+
+  const tags = [];
+  let text = value;
+  if (/[０-９Ａ-Ｚａ-ｚ．－％]/.test(text)) tags.push('fullwidth');
+  text = toHalfWidth(text);
+  if (text !== text.trim()) tags.push('space');
+  text = text.trim();
+  if (!text || text === '—' || text === '-' || text === 'NA' || text === 'N/A' || /^null$/i.test(text) || text === '缺失') {
+    return { value: null, tags: [] };
+  }
+  if (/[,，]/.test(text)) tags.push('comma');
   let source = text.replace(/,/g, '').replace(/，/g, '');
-  if (source.endsWith('%')) source = source.slice(0, -1);
-  if (!/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(source)) return null;
-  const value = Number(source);
-  return Number.isFinite(value) ? value : null;
+  if (source.endsWith('%')) {
+    tags.push('percent');
+    source = source.slice(0, -1).trim();
+  }
+  const withSpace = source.match(/^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)(?:\s+)(.+)$/i);
+  const stuck = source.match(/^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)([^\d.+-].*)$/i);
+  const unitMatch = withSpace || stuck;
+  if (unitMatch && isKnownUnit(unitMatch[2])) {
+    tags.push('unit');
+    source = unitMatch[1];
+  }
+  if (/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(source)) {
+    const numeric = Number(source);
+    if (Number.isFinite(numeric)) return { value: numeric, tags };
+  }
+  return { value: text, tags: [] };
 }
 
 export function normalizeCell(value) {
-  if (value == null || value === '') return null;
-  if (value instanceof Date) {
-    if (Number.isNaN(value.getTime())) return null;
-    const month = String(value.getMonth() + 1).padStart(2, '0');
-    const day = String(value.getDate()).padStart(2, '0');
-    return `${value.getFullYear()}-${month}-${day}`;
-  }
-  if (typeof value === 'number') return Number.isFinite(value) ? value : null;
-  if (typeof value === 'boolean') return value ? '是' : '否';
-  if (typeof value !== 'string') return null;
-  const text = toHalfWidth(value).trim();
-  if (!text || text === '—' || text === '-' || text === 'NA' || text === 'N/A' || /^null$/i.test(text) || text === '缺失') {
-    return null;
-  }
-  const numeric = parseNumeric(text);
-  return numeric == null ? text : numeric;
+  return cleanCell(value).value;
+}
+
+const CLEAN_NOTES = {
+  space: '去掉了数字前后的空格',
+  unit: '去掉了粘在数字后面的单位',
+  comma: '去掉了千分位逗号',
+  percent: '把百分号换成了数字',
+  fullwidth: '把全角数字换成了半角',
+};
+
+export function cleaningNote(rows) {
+  const kinds = new Set();
+  let cells = 0;
+  rows.forEach((row) => {
+    row.forEach((item) => {
+      if (typeof item.value !== 'number' || !item.tags.length) return;
+      cells += 1;
+      item.tags.forEach((tag) => kinds.add(tag));
+    });
+  });
+  if (!cells) return '';
+  const parts = [...kinds].map((tag) => CLEAN_NOTES[tag]).filter(Boolean);
+  return `已整理${cells}个单元格：${parts.join('，')}。`;
 }
 
 function detectDelimiter(text) {
@@ -117,7 +169,8 @@ function countFilled(row) {
 
 export function matrixToTable(matrix) {
   const notes = [];
-  const cleaned = (matrix || []).map((row) => (row || []).map((cell) => normalizeCell(cell)));
+  const parsed = (matrix || []).map((row) => (row || []).map((cell) => cleanCell(cell)));
+  const cleaned = parsed.map((row) => row.map((item) => item.value));
   while (cleaned.length && countFilled(cleaned[cleaned.length - 1]) === 0) cleaned.pop();
   if (!cleaned.length || cleaned.every((row) => countFilled(row) === 0)) {
     return { error: '文件是空的，没有可分析的数据。' };
@@ -165,6 +218,8 @@ export function matrixToTable(matrix) {
   }
   if (!rows.length) return { error: '文件是空的，没有可分析的数据。' };
   if (truncated) notes.push(`数据超过${MAX_ROWS}行，仅分析前${MAX_ROWS}行。`);
+  const cleanedNote = cleaningNote(parsed.slice(headerIndex + 1));
+  if (cleanedNote) notes.push(cleanedNote);
   return { columns, rows, notes };
 }
 

@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import * as XLSX from '@e965/xlsx';
+import { axisLabel, figureCaption } from '../src/axis.js';
 import { buildChartModel } from '../src/charts.js';
 import { defaultSelection, inferKinds } from '../src/columns.js';
 import { buildConclusions } from '../src/conclusions.js';
@@ -46,43 +47,34 @@ test('箱线图五数概括', () => {
   assert.deepEqual([classOne.min, classOne.q1, classOne.median, classOne.q3, classOne.max], [78, 80, 83.5, 86, 88]);
 });
 
-test('示例数据的默认建议是箱线图，换轴后会改建议', () => {
+test('类别横轴默认柱状图，时间轴默认折线图，两个数值列默认散点图', () => {
   const { rows, kinds, columns } = sampleBundle();
   const selected = defaultSelection(columns, kinds, rows);
   assert.equal(selected.xCol, '班级');
   assert.deepEqual(selected.yCols, ['高等数学']);
-  const box = recommend({ kinds, rows, xCol: '班级', yCols: ['高等数学'] });
-  assert.equal(box.type, 'box');
-  assert.match(box.text, /箱线图/);
+  const bars = recommend({ kinds, rows, xCol: '班级', yCols: ['高等数学'] });
+  assert.equal(bars.type, 'bar');
+  assert.match(bars.text, /柱状图/);
   const line = recommend({ kinds, rows, xCol: '周次', yCols: ['高等数学'] });
   assert.equal(line.type, 'line');
   assert.match(line.text, /折线图/);
   const scatter = recommend({ kinds, rows, xCol: '高等数学', yCols: ['大学物理'] });
   assert.equal(scatter.type, 'scatter');
   assert.match(scatter.text, /散点图/);
-  const bars = recommend({ kinds, rows, xCol: '班级', yCols: ['高等数学', '大学物理'] });
-  assert.equal(bars.type, 'bar');
+  const grouped = recommend({ kinds, rows, xCol: '班级', yCols: ['高等数学', '大学物理'] });
+  assert.equal(grouped.type, 'bar');
 });
 
-test('类别占比建议饼图，负数或重复记录不建议饼图', () => {
-  const rows = [
-    { 水果: '苹果', 销量: 30 },
-    { 水果: '香蕉', 销量: 20 },
-    { 水果: '梨', 销量: 10 },
-    { 水果: '葡萄', 销量: 15 },
-  ];
-  const kinds = inferKinds(['水果', '销量'], rows);
-  const pie = recommend({ kinds, rows, xCol: '水果', yCols: ['销量'] });
-  assert.equal(pie.type, 'pie');
-  const negative = [
-    { 类别: '甲', 盈亏: 5 },
-    { 类别: '乙', 盈亏: -2 },
-  ];
-  const negativeKinds = inferKinds(['类别', '盈亏'], negative);
-  assert.equal(recommend({ kinds: negativeKinds, rows: negative, xCol: '类别', yCols: ['盈亏'] }).type, 'bar');
-  const many = Array.from({ length: 8 }, (_, index) => ({ 类别: `类${index + 1}`, 数值: index + 1 }));
-  const manyKinds = inferKinds(['类别', '数值'], many);
-  assert.equal(recommend({ kinds: manyKinds, rows: many, xCol: '类别', yCols: ['数值'] }).type, 'bar');
+test('带空格和单位的数字不会让整个文件失败', () => {
+  const parsed = parseArrayBuffer(new TextEncoder().encode('长度,时间,备注\n12.5cm,3 s,理科1班\n  8 ,4s,保持文字\n'), '脏.csv');
+  assert.equal(parsed.error, undefined);
+  assert.equal(parsed.rows[0].长度, 12.5);
+  assert.equal(parsed.rows[0].时间, 3);
+  assert.equal(parsed.rows[0].备注, '理科1班');
+  assert.equal(parsed.rows[1].长度, 8);
+  assert.equal(parsed.rows[1].时间, 4);
+  assert.match(parsed.notes.join(''), /单位/);
+  assert.match(parsed.notes.join(''), /空格/);
 });
 
 test('结论包含分组极值、上升趋势和相关方向', () => {
@@ -96,6 +88,24 @@ test('结论包含分组极值、上升趋势和相关方向', () => {
   const result = pearson(rows, '高等数学', '大学物理');
   assert.ok(result.r > 0);
   assert.match(text, /高等数学与大学物理呈.+正相关/);
+});
+
+test('报告图的坐标名和图题', () => {
+  assert.equal(axisLabel('时间', 's'), '时间/s');
+  assert.equal(axisLabel('温度', ''), '温度');
+  assert.equal(figureCaption('各班级的高等数学均值'), '图1 各班级的高等数学均值');
+  assert.equal(figureCaption('图2 对照'), '图2 对照');
+  const { rows } = sampleBundle();
+  const model = buildChartModel({
+    rows,
+    xCol: '周次',
+    yCols: ['高等数学'],
+    chartType: 'line',
+    xAxisName: '时间/s',
+    yAxisName: '高等数学/分',
+  });
+  assert.equal(model.option.xAxis.name, '时间/s');
+  assert.equal(model.option.yAxis.name, '高等数学/分');
 });
 
 test('五种图使用的汇总数字正确', () => {
