@@ -98,7 +98,34 @@ h3 { margin: 0; font-size: 1rem; line-height: 1.4; }
 
 .hint, .status, .chart-note, .table-note { margin: 8px 0 0; }
 
-.try-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 12px; }
+.landing-screen {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 24px 0 88px;
+}
+
+.landing { width: min(720px, 100%); }
+
+.dropzone-large {
+  min-height: min(420px, 68vh);
+}
+
+.drop-title { font-size: 1.35rem; font-weight: 700; }
+
+.replace-file { position: relative; margin-bottom: 12px; }
+
+.more summary {
+  cursor: pointer;
+  font-weight: 700;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+}
+
+.more-body { display: grid; gap: 12px; margin-top: 12px; }
+
+.more-body h3 { margin-top: 4px; }
 
 .dropzone {
   position: relative;
@@ -124,6 +151,8 @@ h3 { margin: 0; font-size: 1rem; line-height: 1.4; }
 }
 
 .dropzone.is-over { border-color: var(--accent); background: var(--accent-soft); }
+
+.dropzone.dropzone-large { min-height: min(420px, 68vh); }
 
 .dropzone p { margin: 0; }
 

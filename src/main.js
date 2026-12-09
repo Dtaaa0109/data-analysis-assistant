@@ -9,7 +9,6 @@ import { PALETTES, paletteById } from './palettes.js';
 import { parseArrayBuffer } from './parse.js';
 import { recommend } from './recommend.js';
 import { exportReport } from './report.js';
-import { getSampleRows, SAMPLE_COLUMNS, SAMPLE_META } from './sample.js';
 import { deliverPdf, deliverPng, showNotice } from './save.js';
 import { numericStats } from './stats.js';
 
@@ -48,24 +47,11 @@ bindUploader();
 ui.workspace.hidden = true;
 
 function buildPage() {
-  const wrap = el('div', { class: 'wrap' });
-  wrap.append(buildHero(), buildUploader(), buildWorkspace(), buildRules(), el('p', { class: 'foot', text: '数据分析小助手 · 供中国石油大学（华东）理学院师生在本地使用' }));
+  const wrap = el('div', { class: 'wrap landing-screen', id: 'screen' });
+  ui.screen = wrap;
+  wrap.append(buildUploader(), buildWorkspace());
   document.body.append(buildFeedback());
   return wrap;
-}
-
-function buildHero() {
-  const hero = el('header', { class: 'hero' });
-  const mark = el('div', { class: 'mark' });
-  mark.innerHTML = '<svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#0e4d6c"/><rect x="6" y="17" width="5" height="9" fill="#fff"/><rect x="13.5" y="11" width="5" height="15" fill="#fff"/><rect x="21" y="7" width="5" height="19" fill="#fff"/></svg>';
-  const text = el('div');
-  text.append(
-    el('p', { class: 'eyebrow', text: '中国石油大学（华东）理学院' }),
-    el('h1', { text: '数据分析小助手' }),
-    el('p', { class: 'lede', text: '把成绩表或实验记录拖进来，就能看到统计、图表和文字结论。计算全在本机完成，数据不会上传。' }),
-  );
-  hero.append(mark, text);
-  return hero;
 }
 
 function buildFeedback() {
@@ -81,48 +67,53 @@ function buildFeedback() {
 }
 
 function buildUploader() {
-  const card = el('section', { class: 'card', id: 'landing' });
-  const tryRow = el('div', { class: 'try-row' });
-  tryRow.append(
-    el('button', { type: 'button', id: 'sample', text: '先试一下' }),
-    el('p', { class: 'hint', text: '内置示例不是真实学生记录。' }),
-  );
-  const zone = el('label', { class: 'dropzone', id: 'dropzone' });
+  const card = el('section', { class: 'landing', id: 'landing' });
+  const zone = el('label', { class: 'dropzone dropzone-large', id: 'dropzone' });
   const input = el('input', { id: 'file', type: 'file', accept: '.xlsx,.xls,.csv,text/csv,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
   input.className = 'file-hit';
   zone.append(
     input,
-    el('p', { text: '点这里选择Excel或CSV，也可以把文件拖进来' }),
-    el('p', { class: 'hint', text: '支持xlsx、xls、csv。手机上点此区域即可选择。默认第1行是表头。' }),
+    el('p', { class: 'drop-title', text: '把Excel或CSV拖到这里' }),
+    el('p', { class: 'hint', text: '或点击此框选择文件。支持xlsx、xls、csv。' }),
   );
-  const actions = el('div', { class: 'upload-actions' });
-  actions.append(
-    el('a', { class: 'linkish', href: './samples/示例数据.csv', download: '示例数据.csv', text: '下载示例CSV' }),
-    el('a', { class: 'linkish', href: './samples/示例数据.xlsx', download: '示例数据.xlsx', text: '下载示例Excel' }),
-  );
-  const caps = el('ul', { class: 'capabilities' });
-  ['自动给出均值、中位数、最大值、最小值和缺失条数', '柱状图、折线图、饼图、散点图和箱线图', '按固定规则生成结论，并可导出报告'].forEach((item) => {
-    caps.append(el('li', { text: item }));
-  });
   card.append(
-    tryRow,
     zone,
-    actions,
-    caps,
-    el('p', { class: 'privacy', text: '表格只在这台设备的浏览器里解析，不会上传到服务器。' }),
+    el('p', { class: 'privacy', text: '表格只在这台设备的浏览器里解析，不会上传。' }),
     el('p', { class: 'error', id: 'upload-error', role: 'alert' }),
   );
+  ui.landing = card;
   ui.dropzone = zone;
   ui.file = input;
   ui.error = card.querySelector('#upload-error');
-  ui.sample = card.querySelector('#sample');
   return card;
 }
 
 function buildWorkspace() {
   const workspace = el('div', { id: 'workspace' });
   ui.workspace = workspace;
-  workspace.append(buildOverview(), buildConclusionsCard(), buildBuilder(), buildDashboard(), buildPreview());
+  const figure = buildBuilder();
+  const follow = el('div', { id: 'report-follow' });
+  follow.append(buildOverview(), buildConclusionsCard());
+  const more = el('details', { class: 'card more section', id: 'more' });
+  more.append(el('summary', { text: '更多' }));
+  const moreBody = el('div', { class: 'more-body' });
+  moreBody.append(
+    el('h3', { text: '图表类型' }),
+    ui.typeSwitch,
+    el('h3', { text: '报告模式' }),
+    ui.reportToggle,
+    el('h3', { text: '配色' }),
+    ui.paletteSwitch,
+    ui.columnFields,
+    el('p', { class: 'hint', text: '数值列' }),
+    ui.yBox,
+    ui.recommendBox,
+  );
+  ui.addDash = el('button', { type: 'button', id: 'add-dash', text: '加入看板' });
+  ui.addDash.addEventListener('click', addDashboard);
+  moreBody.append(ui.addDash, buildDashboard(), buildPreview(), buildRules());
+  more.append(moreBody);
+  workspace.append(figure, follow, more);
   return workspace;
 }
 
@@ -130,8 +121,9 @@ function buildOverview() {
   const card = el('section', { class: 'card section' });
   const line = el('div', { class: 'meta-line' });
   ui.metaName = el('h2', { text: '' });
-  ui.badge = el('span', { class: 'badge', text: '示例数据' });
-  line.append(ui.metaName, ui.badge);
+  ui.badge = el('span', { class: 'badge', text: '' });
+  ui.badge.hidden = true;
+  line.append(ui.metaName);
   ui.metaDesc = el('p', { class: 'hint', text: '' });
   ui.metaCount = el('p', { text: '' });
   ui.metaNotes = el('p', { class: 'meta-notes', text: '' });
@@ -174,7 +166,7 @@ function buildBuilder() {
   ui.xSelect = el('select', { id: 'x-col' });
   ui.title = el('input', { id: 'title', type: 'text', maxlength: '48' });
   fields.append(labeled('横轴', ui.xSelect), labeled('图表标题', ui.title));
-  card.append(fields, el('p', { class: 'hint', text: '数值列' }));
+  ui.columnFields = fields;
   ui.yBox = el('div', { class: 'checks', id: 'y-box' });
   ui.typeSwitch = el('div', { class: 'type-switch', role: 'group', 'aria-label': '图表类型' });
   ui.typeButtons = [];
@@ -220,20 +212,21 @@ function buildBuilder() {
   ui.recommendText = el('p', { id: 'recommend-text', text: '' });
   ui.applyRecommend = el('button', { type: 'button', class: 'ghost', id: 'apply-recommend', text: '改用此图' });
   recommendBox.append(ui.recommendText, ui.applyRecommend);
+  ui.recommendBox = recommendBox;
   const toolbar = el('div', { class: 'toolbar' });
-  ui.addDash = el('button', { type: 'button', id: 'add-dash', text: '加入看板' });
   ui.pngBtn = el('button', { type: 'button', class: 'ghost', id: 'png-btn', text: '下载图片' });
   ui.reportBtn = el('button', { type: 'button', class: 'ghost', id: 'report-btn', text: '导出分析报告' });
-  toolbar.append(ui.addDash, ui.pngBtn, ui.reportBtn);
+  toolbar.append(ui.figureBtn, ui.pngBtn, ui.reportBtn);
+  const replace = el('label', { class: 'linkish replace-file' });
+  const again = el('input', { id: 'file-again', type: 'file', accept: '.xlsx,.xls,.csv,text/csv,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  again.className = 'file-hit';
+  replace.append(again, document.createTextNode('更换文件'));
+  ui.fileAgain = again;
   ui.chartHost = el('div', { id: 'chart-host' });
   ui.figureCaption = el('p', { class: 'figure-caption', id: 'figure-caption' });
   ui.chartNote = el('p', { class: 'chart-note', id: 'chart-note' });
   ui.summary = el('div', { class: 'summary', id: 'plot-summary' });
-  card.append(ui.yBox, ui.typeSwitch, ui.paletteSwitch, ui.reportToggle, ui.reportFields, ui.reportHint, ui.figureBtn, recommendBox, toolbar, ui.chartHost, ui.figureCaption, ui.chartNote, ui.summary);
-  ui.reportFields.hidden = true;
-  ui.reportHint.hidden = true;
-  ui.figureBtn.hidden = true;
-  ui.figureCaption.hidden = true;
+  card.append(replace, ui.reportFields, ui.reportHint, toolbar, ui.chartHost, ui.figureCaption, ui.chartNote, ui.summary);
 
   ui.xSelect.addEventListener('change', () => {
     state.xCol = ui.xSelect.value;
@@ -268,7 +261,6 @@ function buildBuilder() {
     });
   });
   ui.figureBtn.addEventListener('click', exportFigure);
-  ui.addDash.addEventListener('click', addDashboard);
   ui.pngBtn.addEventListener('click', () => {
     if (state.reportMode) exportFigure();
     else if (mainChart) downloadPlainPng(mainChart, state.title || '未命名图表');
@@ -328,7 +320,6 @@ function buildRules() {
 }
 
 function bindUploader() {
-  ui.sample.addEventListener('click', loadSample);
   ui.dropzone.addEventListener('dragover', (event) => {
     event.preventDefault();
     ui.dropzone.classList.add('is-over');
@@ -340,10 +331,12 @@ function bindUploader() {
     const file = event.dataTransfer?.files?.[0];
     if (file) loadFile(file);
   });
-  ui.file.addEventListener('change', () => {
-    const file = ui.file.files?.[0];
-    ui.file.value = '';
-    if (file) loadFile(file);
+  [ui.file, ui.fileAgain].forEach((input) => {
+    input.addEventListener('change', () => {
+      const file = input.files?.[0];
+      input.value = '';
+      if (file) loadFile(file);
+    });
   });
   window.addEventListener('dragover', (event) => event.preventDefault());
   window.addEventListener('drop', (event) => event.preventDefault());
@@ -352,14 +345,6 @@ function bindUploader() {
     const observer = new ResizeObserver(() => resizeCharts());
     observer.observe(document.body);
   }
-}
-
-function loadSample() {
-  const rows = getSampleRows().map((row) => ({ ...row }));
-  applyData(
-    { columns: [...SAMPLE_COLUMNS], rows, kinds: inferKinds(SAMPLE_COLUMNS, rows), notes: [] },
-    { ...SAMPLE_META },
-  );
 }
 
 function loadFile(file) {
@@ -402,21 +387,30 @@ function applyData(result, meta) {
   state.filterValue = '';
   state.dashboard = [];
   state.titleTouched = false;
-  state.typeTouched = false;
+  state.typeTouched = true;
+  state.reportMode = true;
+  state.xTitle = '';
+  state.xUnit = '';
+  state.yTitle = '';
+  state.yUnit = '';
+  state.caption = '';
   const selection = defaultSelection(result.columns, result.kinds, result.rows);
   state.xCol = selection.xCol;
   state.yCols = [...selection.yCols];
-  const suggestion = recommend({ kinds: state.kinds, rows: state.rows, xCol: state.xCol, yCols: state.yCols });
-  state.chartType = suggestion?.type || 'bar';
-  state.title = autoTitle(state.chartType, state.xCol, state.yCols);
+  state.chartType = 'bar';
+  state.title = autoTitle('bar', state.xCol, state.yCols);
   ui.error.textContent = '';
   ui.dashStatus.textContent = '';
+  ui.landing.hidden = true;
+  ui.screen.classList.remove('landing-screen');
   ui.workspace.hidden = false;
   renderFilter();
   renderMeta();
   renderStats();
   renderConclusionList();
   renderControls();
+  fillReportDefaults();
+  syncReportMode();
   renderTable();
   renderDashboard();
   requestAnimationFrame(() => {
